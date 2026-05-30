@@ -10,6 +10,12 @@ import { useSession } from "next-auth/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import {
+  Sheet,
+  SheetContent,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Menu } from "lucide-react";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
@@ -49,7 +55,9 @@ export default function Home() {
             <ShieldCheck className="h-6 w-6 text-primary" />
             <span className="text-xl font-bold tracking-tight">MediGuard AI</span>
           </div>
-          <div className="flex items-center gap-4">
+          
+          {/* Desktop Navigation */}
+          <div className="hidden md:flex items-center gap-4">
             <ModeToggle />
             {session ? (
               <Link href="/dashboard" className={buttonVariants()}>Go to Dashboard</Link>
@@ -59,6 +67,40 @@ export default function Home() {
                 <Link href="/register" className={buttonVariants()}>Get Started</Link>
               </>
             )}
+          </div>
+
+          {/* Mobile Navigation */}
+          <div className="flex md:hidden items-center gap-2">
+            <ModeToggle />
+            <Sheet>
+              <SheetTrigger className={buttonVariants({ variant: "ghost", size: "icon" })}>
+                <Menu className="h-6 w-6" />
+              </SheetTrigger>
+              <SheetContent side="right" className="w-[250px] sm:w-[300px]">
+                <div className="flex flex-col gap-6 mt-10">
+                  <div className="flex items-center gap-2 px-2">
+                    <ShieldCheck className="h-6 w-6 text-primary" />
+                    <span className="text-xl font-bold tracking-tight">MediGuard AI</span>
+                  </div>
+                  <nav className="flex flex-col gap-4">
+                    {session ? (
+                      <Link href="/dashboard" className={buttonVariants({ className: "w-full justify-start" })}>
+                        Go to Dashboard
+                      </Link>
+                    ) : (
+                      <>
+                        <Link href="/login" className={buttonVariants({ variant: "outline", className: "w-full justify-start" })}>
+                          Sign In
+                        </Link>
+                        <Link href="/register" className={buttonVariants({ className: "w-full justify-start" })}>
+                          Get Started
+                        </Link>
+                      </>
+                    )}
+                  </nav>
+                </div>
+              </SheetContent>
+            </Sheet>
           </div>
         </div>
       </header>

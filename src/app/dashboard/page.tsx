@@ -2,7 +2,12 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { ModeToggle } from "@/components/mode-toggle";
-import { ShieldCheck, LogOut, LayoutDashboard, Pill, Users, Bell, Settings, Activity, BrainCircuit, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, LogOut, LayoutDashboard, Pill, Users, Bell, Settings, Activity, BrainCircuit, CheckCircle2, Menu } from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -40,12 +45,19 @@ export default function Dashboard() {
   const [stats, setStats] = useState({ streak: 0, riskScore: "Low", missedDoses: 0 });
   const [loadingMeds, setLoadingMeds] = useState(true);
 
+  // Caregiver Context State
+  const [viewingPatientId, setViewingPatientId] = useState<string | null>(null);
+  const [viewingPatientName, setViewingPatientName] = useState<string | null>(null);
+
   const fetchDashboardData = async () => {
     if (session) {
       try {
+        setLoadingMeds(true);
+        const patientParam = viewingPatientId ? `?patientId=${viewingPatientId}` : "";
+        
         const [medRes, statsRes, cgRes] = await Promise.all([
-          fetch("/api/medications"),
-          fetch("/api/stats"),
+          fetch(`/api/medications${patientParam}`),
+          fetch(`/api/stats${patientParam}`),
           fetch("/api/caregivers")
         ]);
         
@@ -79,7 +91,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchDashboardData();
-  }, [session]);
+  }, [session, viewingPatientId]); // Refetch when patient context changes
 
   useGSAP(() => {
     // Initial Load Animations
@@ -101,21 +113,34 @@ export default function Dashboard() {
 
   return (
     <div ref={dashboardRef} className="flex min-h-screen bg-muted/20">
-      {/* Sidebar */}
+      {/* Desktop Sidebar */}
       <aside ref={sidebarRef} className="hidden w-64 flex-col border-r bg-background md:flex">
         <div className="flex h-16 items-center border-b px-6">
           <ShieldCheck className="h-6 w-6 text-primary mr-2" />
           <span className="font-bold text-lg">MediGuard AI</span>
         </div>
         <nav className="flex-1 space-y-2 p-4">
-          <NavItem icon={<LayoutDashboard size={20} />} label="Overview" active={activeTab === "overview"} onClick={() => setActiveTab("overview")} />
-          <NavItem icon={<Pill size={20} />} label="Medications" active={activeTab === "medications"} onClick={() => setActiveTab("medications")} />
-          <NavItem icon={<Users size={20} />} label="Caregivers" active={activeTab === "caregivers"} onClick={() => setActiveTab("caregivers")} />
-          <NavItem icon={<Activity size={20} />} label="Analytics" active={activeTab === "analytics"} onClick={() => setActiveTab("analytics")} />
-          <NavItem icon={<Bell size={20} />} label="Alerts" active={activeTab === "alerts"} onClick={() => setActiveTab("alerts")} />
+          <NavItem icon={<LayoutDashboard size={20} />} label={viewingPatientId ? "Patient Overview" : "Overview"} active={activeTab === "overview"} onClick={() => { setActiveTab("overview"); }} />
+          <NavItem icon={<Pill size={20} />} label={viewingPatientId ? "Patient Medications" : "Medications"} active={activeTab === "medications"} onClick={() => { setActiveTab("medications"); }} />
+          <NavItem icon={<Users size={20} />} label="Caregiver Network" active={activeTab === "caregivers"} onClick={() => { setActiveTab("caregivers"); }} />
+          {!viewingPatientId && (
+            <>
+              <NavItem icon={<Activity size={20} />} label="Analytics" active={activeTab === "analytics"} onClick={() => { setActiveTab("analytics"); }} />
+              <NavItem icon={<Bell size={20} />} label="Alerts" active={activeTab === "alerts"} onClick={() => { setActiveTab("alerts"); }} />
+            </>
+          )}
         </nav>
+        {viewingPatientId && (
+          <div className="p-4 border-t bg-primary/5 mx-4 mb-4 rounded-lg">
+            <p className="text-xs font-semibold text-primary uppercase mb-1">Viewing Patient</p>
+            <p className="text-sm font-bold truncate">{viewingPatientName}</p>
+            <Button variant="link" size="sm" className="h-auto p-0 text-xs text-muted-foreground hover:text-primary mt-2" onClick={() => { setViewingPatientId(null); setViewingPatientName(null); setActiveTab("overview"); }}>
+              Exit Patient View
+            </Button>
+          </div>
+        )}
         <div className="border-t p-4">
-          <NavItem icon={<Settings size={20} />} label="Settings" active={activeTab === "settings"} onClick={() => setActiveTab("settings")} />
+          <NavItem icon={<Settings size={20} />} label="Settings" active={activeTab === "settings"} onClick={() => { setActiveTab("settings"); }} />
           <div onClick={() => signOut({ callbackUrl: "/" })} className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground hover:bg-muted transition-colors cursor-pointer mt-2">
             <LogOut size={20} />
             <span>Logout</span>
@@ -123,17 +148,61 @@ export default function Dashboard() {
         </div>
       </aside>
 
-      {/* Main Content */}
+      {/* Mobile Sidebar Trigger (Header) */}
       <main className="flex-1 flex flex-col">
         {/* Header */}
-        <header ref={headerRef} className="flex h-16 items-center justify-between border-b bg-background px-6">
-          <h1 className="text-xl font-semibold capitalize">{activeTab}</h1>
-          <div className="flex items-center gap-4">
+        <header ref={headerRef} className="flex h-16 items-center justify-between border-b bg-background px-4 md:px-6">
+          <div className="flex items-center gap-3">
+            <div className="md:hidden">
+              <Sheet>
+                <SheetTrigger className={`p-2 hover:bg-muted rounded-md ${buttonVariants({ variant: "ghost", size: "icon" })}`}>
+                  <Menu className="h-6 w-6" />
+                </SheetTrigger>
+                <SheetContent side="left" className="p-0 w-64">
+                  <div className="flex h-16 items-center border-b px-6">
+                    <ShieldCheck className="h-6 w-6 text-primary mr-2" />
+                    <span className="font-bold text-lg text-primary">MediGuard AI</span>
+                  </div>
+                  <nav className="flex-1 space-y-2 p-4">
+                    <NavItem icon={<LayoutDashboard size={20} />} label={viewingPatientId ? "Patient Overview" : "Overview"} active={activeTab === "overview"} onClick={() => { setActiveTab("overview"); }} />
+                    <NavItem icon={<Pill size={20} />} label={viewingPatientId ? "Patient Medications" : "Medications"} active={activeTab === "medications"} onClick={() => { setActiveTab("medications"); }} />
+                    <NavItem icon={<Users size={20} />} label="Caregiver Network" active={activeTab === "caregivers"} onClick={() => { setActiveTab("caregivers"); }} />
+                    <NavItem icon={<Activity size={20} />} label="Analytics" active={activeTab === "analytics"} onClick={() => { setActiveTab("analytics"); }} />
+                    <NavItem icon={<Bell size={20} />} label="Alerts" active={activeTab === "alerts"} onClick={() => { setActiveTab("alerts"); }} />
+                  </nav>
+                  {viewingPatientId && (
+                    <div className="p-4 border-t bg-primary/5 mx-4 mb-4 rounded-lg">
+                      <p className="text-xs font-semibold text-primary uppercase mb-1">Viewing Patient</p>
+                      <p className="text-sm font-bold truncate">{viewingPatientName}</p>
+                      <Button variant="link" size="sm" className="h-auto p-0 text-xs text-muted-foreground hover:text-primary mt-2" onClick={() => { setViewingPatientId(null); setViewingPatientName(null); setActiveTab("overview"); }}>
+                        Exit Patient View
+                      </Button>
+                    </div>
+                  )}
+                  <div className="border-t p-4 absolute bottom-0 w-full bg-background">
+                    <NavItem icon={<Settings size={20} />} label="Settings" active={activeTab === "settings"} onClick={() => { setActiveTab("settings"); }} />
+                    <div onClick={() => signOut({ callbackUrl: "/" })} className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground hover:bg-muted transition-colors cursor-pointer mt-2">
+                      <LogOut size={20} />
+                      <span>Logout</span>
+                    </div>
+                  </div>
+                </SheetContent>
+              </Sheet>
+            </div>
+            <h1 className="text-xl font-semibold capitalize hidden md:block">
+              {viewingPatientId ? `Monitoring: ${viewingPatientName}` : activeTab}
+            </h1>
+            <div className="md:hidden flex items-center gap-2">
+               <ShieldCheck className="h-5 w-5 text-primary" />
+               <span className="font-bold text-sm">MediGuard</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 md:gap-4">
             <ModeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex text-red-500 border-red-500 hover:bg-red-500/10">
-              SOS Emergency
+              SOS
             </Button>
-            <Avatar>
+            <Avatar className="h-8 w-8 md:h-10 md:w-10">
               <AvatarImage src={session?.user?.image || "https://github.com/shadcn.png"} />
               <AvatarFallback>{session?.user?.name?.charAt(0) || "U"}</AvatarFallback>
             </Avatar>
@@ -142,9 +211,18 @@ export default function Dashboard() {
 
         {/* Dashboard Content */}
         <div className="flex-1 p-6 overflow-auto">
-          {activeTab === "overview" && <OverviewTab medications={medications} stats={stats} loading={loadingMeds} onLogAdded={fetchDashboardData} />}
-          {activeTab === "medications" && <MedicationsTab medications={medications} loading={loadingMeds} onUpdate={fetchDashboardData} />}
-          {activeTab === "caregivers" && <CaregiversTab caregivers={caregivers} loading={loadingMeds} onUpdate={fetchDashboardData} />}
+          {activeTab === "overview" && <OverviewTab medications={medications} stats={stats} loading={loadingMeds} onLogAdded={fetchDashboardData} isReadOnly={!!viewingPatientId} />}
+          {activeTab === "medications" && <MedicationsTab medications={medications} loading={loadingMeds} onUpdate={fetchDashboardData} isReadOnly={!!viewingPatientId} />}
+          {activeTab === "caregivers" && <CaregiversTab 
+            caregivers={caregivers} 
+            loading={loadingMeds} 
+            onUpdate={fetchDashboardData} 
+            onViewPatient={(id: string, name: string) => {
+              setViewingPatientId(id);
+              setViewingPatientName(name);
+              setActiveTab("overview");
+            }}
+          />}
         </div>
       </main>
     </div>
@@ -165,7 +243,7 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; labe
   );
 }
 
-function OverviewTab({ medications, stats, loading, onLogAdded }: { medications: any[], stats: any, loading: boolean, onLogAdded: () => void }) {
+function OverviewTab({ medications, stats, loading, onLogAdded, isReadOnly }: { medications: any[], stats: any, loading: boolean, onLogAdded: () => void, isReadOnly: boolean }) {
   const tabRef = useRef<HTMLDivElement>(null);
 
   // Compute dynamic stats based on database medications
@@ -252,6 +330,7 @@ function OverviewTab({ medications, stats, loading, onLogAdded }: { medications:
                   dosage={med.dosage} 
                   status="Pending"
                   onLogAdded={onLogAdded}
+                  disabled={isReadOnly}
                 />
               ))
             ) : (
@@ -290,7 +369,7 @@ function OverviewTab({ medications, stats, loading, onLogAdded }: { medications:
   );
 }
 
-function MedicationsTab({ medications, loading, onUpdate }: { medications: any[], loading: boolean, onUpdate: () => void }) {
+function MedicationsTab({ medications, loading, onUpdate, isReadOnly }: { medications: any[], loading: boolean, onUpdate: () => void, isReadOnly: boolean }) {
   const tabRef = useRef<HTMLDivElement>(null);
 
   useGSAP(() => {
@@ -340,6 +419,7 @@ function MedicationsTab({ medications, loading, onUpdate }: { medications: any[]
                 medId={med._id}
                 rawMed={med}
                 onUpdate={onUpdate}
+                isReadOnly={isReadOnly}
               />
             </div>
           ))
@@ -368,7 +448,7 @@ function StatCard({ title, value, description, progress, alert }: any) {
   );
 }
 
-function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded }: any) {
+function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded, disabled }: any) {
   const [currentStatus, setCurrentStatus] = useState(status);
   const [isLogging, setIsLogging] = useState(false);
 
@@ -409,8 +489,8 @@ function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded }: 
           <Badge variant="secondary" className="text-muted-foreground">Skipped</Badge>
         ) : (
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={isLogging} onClick={() => handleLog("Skipped")}>Skip</Button>
-            <Button size="sm" disabled={isLogging} onClick={() => handleLog("Taken")}>Confirm</Button>
+            <Button size="sm" variant="outline" disabled={isLogging || disabled} onClick={() => handleLog("Skipped")}>Skip</Button>
+            <Button size="sm" disabled={isLogging || disabled} onClick={() => handleLog("Taken")}>Confirm</Button>
           </div>
         )}
       </div>
@@ -418,7 +498,7 @@ function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded }: 
   );
 }
 
-function CaregiversTab({ caregivers, loading, onUpdate }: { caregivers: any, loading: boolean, onUpdate: () => void }) {
+function CaregiversTab({ caregivers, loading, onUpdate, onViewPatient }: { caregivers: any, loading: boolean, onUpdate: () => void, onViewPatient: (id: string, name: string) => void }) {
   const tabRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -501,13 +581,16 @@ function CaregiversTab({ caregivers, loading, onUpdate }: { caregivers: any, loa
           {loading ? <div className="text-muted-foreground">Loading...</div> : 
            caregivers?.asPatient?.length > 0 ? caregivers.asPatient.map((cg: any, idx: number) => (
             <Card key={idx} className="cg-card">
-              <CardHeader className="flex flex-row items-center gap-4">
-                <Avatar><AvatarFallback>{cg.caregiverId?.name?.charAt(0) || "C"}</AvatarFallback></Avatar>
+              <CardHeader className="flex flex-row items-center gap-4 pb-2">
+                <Avatar><AvatarFallback className="bg-primary/10 text-primary">{cg.caregiverId?.name?.charAt(0) || "C"}</AvatarFallback></Avatar>
                 <div>
                   <CardTitle className="text-base">{cg.caregiverId?.name || cg.caregiverId?.email}</CardTitle>
                   <CardDescription>{cg.relationship}</CardDescription>
                 </div>
               </CardHeader>
+              <CardContent className="pt-0">
+                <CaregiverDetailsDialog person={cg.caregiverId} relationship={cg.relationship} type="Caregiver" />
+              </CardContent>
             </Card>
           )) : <div className="text-muted-foreground p-4 border rounded-lg bg-muted/30 col-span-full">You haven't assigned any caregivers yet. Invite a family member or nurse above!</div>}
         </div>
@@ -519,16 +602,22 @@ function CaregiversTab({ caregivers, loading, onUpdate }: { caregivers: any, loa
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {caregivers.asCaregiver.map((pt: any, idx: number) => (
               <Card key={idx} className="cg-card border-primary/20 bg-primary/5">
-                <CardHeader className="flex flex-row items-center gap-4">
-                  <Avatar><AvatarFallback>{pt.patientId?.name?.charAt(0) || "P"}</AvatarFallback></Avatar>
+                <CardHeader className="flex flex-row items-center gap-4 pb-2">
+                  <Avatar><AvatarFallback className="bg-primary/10 text-primary">{pt.patientId?.name?.charAt(0) || "P"}</AvatarFallback></Avatar>
                   <div>
                     <CardTitle className="text-base">{pt.patientId?.name || pt.patientId?.email}</CardTitle>
                     <CardDescription>Patient</CardDescription>
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <Button variant="outline" className="w-full border-primary/50 text-primary hover:bg-primary/10" size="sm">
-                    View Patient Dashboard
+                <CardContent className="space-y-2">
+                  <CaregiverDetailsDialog person={pt.patientId} relationship={pt.relationship} type="Patient" />
+                  <Button 
+                    variant="outline" 
+                    className="w-full border-primary/50 text-primary hover:bg-primary/10" 
+                    size="sm"
+                    onClick={() => onViewPatient(pt.patientId._id, pt.patientId.name)}
+                  >
+                    View Health Dashboard
                   </Button>
                 </CardContent>
               </Card>
@@ -540,7 +629,67 @@ function CaregiversTab({ caregivers, loading, onUpdate }: { caregivers: any, loa
   );
 }
 
-function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status, medId, rawMed, onUpdate }: any) {
+function CaregiverDetailsDialog({ person, relationship, type }: { person: any, relationship: string, type: "Caregiver" | "Patient" }) {
+  return (
+    <Dialog>
+      <DialogTrigger className={`w-full mt-2 border border-muted-foreground/10 hover:bg-muted ${buttonVariants({ variant: "ghost", size: "sm" })}`}>
+        View Profile
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-3">
+            <Avatar className="h-10 w-10">
+              <AvatarFallback className="bg-primary/10 text-primary">{person?.name?.charAt(0) || "U"}</AvatarFallback>
+            </Avatar>
+            <span>{type} Details</span>
+          </DialogTitle>
+          <DialogDescription>Full profile information for your assigned {type.toLowerCase()}.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-4">
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div className="space-y-1">
+              <p className="text-muted-foreground">Full Name</p>
+              <p className="font-medium">{person?.name || "Pending Invite"}</p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-muted-foreground">Relationship</p>
+              <p className="font-medium">{relationship}</p>
+            </div>
+            <div className="space-y-1 col-span-2">
+              <p className="text-muted-foreground">Email Address</p>
+              <p className="font-medium underline underline-offset-2 text-primary/80">{person?.email}</p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-muted-foreground">Role</p>
+              <p className="font-medium"><Badge variant="outline" className="font-normal capitalize">{person?.role || "User"}</Badge></p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-muted-foreground">Joined On</p>
+              <p className="font-medium">{person?.createdAt ? new Date(person.createdAt).toLocaleDateString() : "N/A"}</p>
+            </div>
+            {person?.emergencyContact && (
+              <div className="space-y-1 col-span-2">
+                <p className="text-muted-foreground">Emergency Contact</p>
+                <p className="font-medium">{person.emergencyContact}</p>
+              </div>
+            )}
+          </div>
+          <div className="pt-4 border-t">
+            <h4 className="text-sm font-semibold mb-2">Access & Permissions</h4>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              This person has <span className="text-foreground font-medium">Read-Only</span> access to your medication schedule and adherence analytics. They will receive automated email alerts if you miss a critical dose.
+            </p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="destructive" size="sm" className="bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white border-red-500/20">Remove {type}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status, medId, rawMed, onUpdate, isReadOnly }: any) {
   const percentage = (pillsLeft / total) * 100;
   const isInactive = status === "Completed" || status === "Discontinued";
   const [isOpen, setIsOpen] = useState(false);
@@ -602,45 +751,47 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
           {low && !isInactive && <p className="text-xs text-red-500 mt-2">Refill needed soon!</p>}
           
           <div className="mt-4 pt-4 border-t flex justify-end gap-2">
-            <Dialog open={isOpen} onOpenChange={setIsOpen}>
-              <DialogTrigger className={buttonVariants({ variant: "outline", size: "sm" })}>
-                Edit Details
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Edit {name}</DialogTitle>
-                  <DialogDescription>Update your inventory, schedule, or medication status.</DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleUpdate} className="space-y-4 pt-4">
-                  <div className="grid gap-4">
-                    <div className="space-y-2">
-                      <Label>Status</Label>
-                      <select name="status" defaultValue={status || "Active"} className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">
-                        <option value="Active">Active</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Discontinued">Discontinued</option>
-                      </select>
+            {!isReadOnly && (
+              <Dialog open={isOpen} onOpenChange={setIsOpen}>
+                <DialogTrigger className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Edit Details
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Edit {name}</DialogTitle>
+                    <DialogDescription>Update your inventory, schedule, or medication status.</DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={handleUpdate} className="space-y-4 pt-4">
+                    <div className="grid gap-4">
+                      <div className="space-y-2">
+                        <Label>Status</Label>
+                        <select name="status" defaultValue={status || "Active"} className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">
+                          <option value="Active">Active</option>
+                          <option value="Completed">Completed</option>
+                          <option value="Discontinued">Discontinued</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Inventory Count (Pills Left)</Label>
+                        <Input type="number" name="inventoryCount" defaultValue={pillsLeft} min="0" required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Daily Schedule Time</Label>
+                        <Input type="time" name="scheduleTime" defaultValue={rawMed?.schedule?.[0] || "08:00"} required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Special Instructions</Label>
+                        <Input name="specialInstructions" defaultValue={rawMed?.specialInstructions || ""} />
+                      </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label>Inventory Count (Pills Left)</Label>
-                      <Input type="number" name="inventoryCount" defaultValue={pillsLeft} min="0" required />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Daily Schedule Time</Label>
-                      <Input type="time" name="scheduleTime" defaultValue={rawMed?.schedule?.[0] || "08:00"} required />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Special Instructions</Label>
-                      <Input name="specialInstructions" defaultValue={rawMed?.specialInstructions || ""} />
-                    </div>
-                  </div>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
-                    <Button type="submit" disabled={updating}>{updating ? "Saving..." : "Save Changes"}</Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
+                    <DialogFooter>
+                      <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
+                      <Button type="submit" disabled={updating}>{updating ? "Saving..." : "Save Changes"}</Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            )}
           </div>
         </div>
       </CardContent>

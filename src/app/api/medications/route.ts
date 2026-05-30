@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import connectToDatabase from "@/lib/db";
 import Medication from "@/models/Medication";
+import CaregiverAssignment from "@/models/CaregiverAssignment";
 
 export async function POST(req: NextRequest) {
   try {
@@ -62,17 +63,33 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
-    
     if (!session || !(session.user as any).id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const patientId = (session.user as any).id;
+    const userId = (session.user as any).id;
+    const { searchParams } = new URL(req.url);
+    const targetPatientId = searchParams.get("patientId");
 
     await connectToDatabase();
 
-    // Fetch medications belonging to the current user
-    const medications = await Medication.find({ patientId }).sort({ status: 1, createdAt: -1 });
+    let queryPatientId = userId;
+
+    // If a target patient ID is provided, check if the requester is an authorized caregiver
+    if (targetPatientId && targetPatientId !== userId) {
+      const isCaregiver = await CaregiverAssignment.findOne({
+        patientId: targetPatientId,
+        caregiverId: userId
+      });
+
+      if (!isCaregiver) {
+        return NextResponse.json({ error: "Forbidden: You are not a caregiver for this patient." }, { status: 403 });
+      }
+      queryPatientId = targetPatientId;
+    }
+
+    // Fetch medications belonging to the target patient
+    const medications = await Medication.find({ patientId: queryPatientId }).sort({ status: 1, createdAt: -1 });
 
     return NextResponse.json({ success: true, medications });
   } catch (error: any) {

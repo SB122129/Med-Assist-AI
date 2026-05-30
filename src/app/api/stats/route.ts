@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import connectToDatabase from "@/lib/db";
 import MedicationLog from "@/models/MedicationLog";
+import CaregiverAssignment from "@/models/CaregiverAssignment";
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,10 +12,27 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const patientId = (session.user as any).id;
+    const userId = (session.user as any).id;
+    const { searchParams } = new URL(req.url);
+    const targetPatientId = searchParams.get("patientId");
+
     await connectToDatabase();
 
-    const logs = await MedicationLog.find({ patientId }).sort({ scheduledTime: -1 });
+    let queryPatientId = userId;
+
+    if (targetPatientId && targetPatientId !== userId) {
+      const isCaregiver = await CaregiverAssignment.findOne({
+        patientId: targetPatientId,
+        caregiverId: userId
+      });
+
+      if (!isCaregiver) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      queryPatientId = targetPatientId;
+    }
+
+    const logs = await MedicationLog.find({ patientId: queryPatientId }).sort({ scheduledTime: -1 });
 
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);

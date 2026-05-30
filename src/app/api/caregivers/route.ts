@@ -16,8 +16,8 @@ export async function GET(req: NextRequest) {
     const userId = (session.user as any).id;
     await connectToDatabase();
 
-    const asPatient = await CaregiverAssignment.find({ patientId: userId }).populate("caregiverId", "name email");
-    const asCaregiver = await CaregiverAssignment.find({ caregiverId: userId }).populate("patientId", "name email");
+    const asPatient = await CaregiverAssignment.find({ patientId: userId }).populate("caregiverId", "name email role emergencyContact createdAt");
+    const asCaregiver = await CaregiverAssignment.find({ caregiverId: userId }).populate("patientId", "name email role emergencyContact createdAt");
 
     return NextResponse.json({ success: true, asPatient, asCaregiver });
   } catch (error: any) {
