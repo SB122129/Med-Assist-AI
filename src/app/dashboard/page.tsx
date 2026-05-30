@@ -198,6 +198,11 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2 md:gap-4">
+            {!viewingPatientId && (session?.user as any)?.role && (
+              <Badge variant="outline" className="hidden sm:flex border-primary/20 text-primary bg-primary/5 px-3 py-1">
+                {(session?.user as any).role}
+              </Badge>
+            )}
             <ModeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex text-red-500 border-red-500 hover:bg-red-500/10">
               SOS
@@ -244,6 +249,7 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; labe
 }
 
 function OverviewTab({ medications, stats, loading, onLogAdded, isReadOnly }: { medications: any[], stats: any, loading: boolean, onLogAdded: () => void, isReadOnly: boolean }) {
+  const { data: session } = useSession();
   const tabRef = useRef<HTMLDivElement>(null);
 
   // Compute dynamic stats based on database medications
@@ -274,6 +280,19 @@ function OverviewTab({ medications, stats, loading, onLogAdded, isReadOnly }: { 
 
   return (
     <div ref={tabRef} className="space-y-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-bold tracking-tight">
+          {isReadOnly ? "Patient Health Overview" : `Welcome back, ${session?.user?.name?.split(' ')[0] || 'User'}!`}
+        </h2>
+        <p className="text-muted-foreground">
+          {isReadOnly 
+            ? "Monitoring real-time adherence and medication status." 
+            : (session?.user as any)?.role === "Caregiver" 
+              ? "Manage your own medications and monitor your patients."
+              : "Here is what's happening with your health today."}
+        </p>
+      </div>
+
       {/* Top Stats */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <div className="stat-card">

@@ -22,12 +22,18 @@ export const authOptions: NextAuthOptions = {
           // Check if user already exists
           let existingUser = await User.findOne({ email: user.email });
           
-          // Create the user in MongoDB if they don't exist
-          if (!existingUser) {
+          if (existingUser) {
+            // If the user was a "Pending Caregiver", update their name from Google
+            if (existingUser.name === "Pending Caregiver" || !existingUser.name) {
+              existingUser.name = user.name;
+              await existingUser.save();
+            }
+          } else {
+            // Create a brand new user if they don't exist and weren't invited
             existingUser = await User.create({
               name: user.name,
               email: user.email,
-              role: "Patient", // Default role
+              role: "Patient", // Default for direct signups
             });
           }
           
