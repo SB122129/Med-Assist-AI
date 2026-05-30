@@ -14,6 +14,9 @@ export interface IMedication extends Document {
   status: "Active" | "Completed" | "Discontinued";
   createdAt: Date;
   updatedAt: Date;
+  voiceReminderUrl?: string;
+  pillProofEnabled?: boolean;
+  pillDescription?: string; // e.g. "small round white tablet"
 }
 
 const MedicationSchema: Schema = new Schema(
@@ -33,6 +36,9 @@ const MedicationSchema: Schema = new Schema(
       enum: ["Active", "Completed", "Discontinued"],
       default: "Active",
     },
+    voiceReminderUrl: { type: String },
+    pillProofEnabled: { type: Boolean, default: false },
+    pillDescription: { type: String },
   },
   { timestamps: true }
 );

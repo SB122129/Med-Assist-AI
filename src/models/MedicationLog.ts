@@ -10,6 +10,8 @@ export interface IMedicationLog extends Document {
   reasonForSkipping?: string;
   notes?: string;
   location?: string;
+  pillPhotoUrl?: string;
+  isVerified?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +31,8 @@ const MedicationLogSchema: Schema = new Schema(
     reasonForSkipping: { type: String },
     notes: { type: String },
     location: { type: String },
+    pillPhotoUrl: { type: String },
+    isVerified: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

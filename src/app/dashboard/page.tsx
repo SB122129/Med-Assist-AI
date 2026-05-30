@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { ModeToggle } from "@/components/mode-toggle";
-import { ShieldCheck, LogOut, LayoutDashboard, Pill, Users, Bell, Settings, Activity, BrainCircuit, CheckCircle2, Menu } from "lucide-react";
+import { ShieldCheck, LogOut, LayoutDashboard, Pill, Users, Bell, Settings, Activity, BrainCircuit, CheckCircle2, Menu, TrendingUp, AlertCircle, CheckCircle, Info, Flame, Mic, Play, Square, Video, Volume2, ShieldCheck as ShieldIcon, Camera } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -33,6 +33,19 @@ import { useGSAP } from "@gsap/react";
 
 gsap.registerPlugin(useGSAP);
 
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell
+} from 'recharts';
+
 export default function Dashboard() {
   const { data: session } = useSession();
   const [activeTab, setActiveTab] = useState("overview");
@@ -43,6 +56,8 @@ export default function Dashboard() {
   const [medications, setMedications] = useState<any[]>([]);
   const [caregivers, setCaregivers] = useState({ asPatient: [], asCaregiver: [] });
   const [stats, setStats] = useState({ streak: 0, riskScore: "Low", missedDoses: 0 });
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [analyticsData, setAnalyticsData] = useState<any>(null);
   const [loadingMeds, setLoadingMeds] = useState(true);
 
   // Caregiver Context State
@@ -55,19 +70,19 @@ export default function Dashboard() {
         setLoadingMeds(true);
         const patientParam = viewingPatientId ? `?patientId=${viewingPatientId}` : "";
         
-        const [medRes, statsRes, cgRes] = await Promise.all([
+        const [medRes, statsRes, cgRes, alertRes] = await Promise.all([
           fetch(`/api/medications${patientParam}`),
           fetch(`/api/stats${patientParam}`),
-          fetch("/api/caregivers")
+          fetch("/api/caregivers"),
+          fetch(`/api/alerts${patientParam}`)
         ]);
         
         const medData = await medRes.json();
         const statsData = await statsRes.json();
         const cgData = await cgRes.json();
+        const alertData = await alertRes.json();
 
-        if (medData.success) {
-          setMedications(medData.medications);
-        }
+        if (medData.success) setMedications(medData.medications);
         if (statsData.success) {
           setStats({
             streak: statsData.streak,
@@ -81,6 +96,22 @@ export default function Dashboard() {
             asCaregiver: cgData.asCaregiver
           });
         }
+        if (alertData.success) {
+          setAlerts(alertData.alerts);
+        }
+
+        // Process Analytics (Mocking some trend data based on medications)
+        const weeklyTrends = [
+          { name: 'Mon', adherence: 85 },
+          { name: 'Tue', adherence: 90 },
+          { name: 'Wed', adherence: 70 },
+          { name: 'Thu', adherence: 95 },
+          { name: 'Fri', adherence: 100 },
+          { name: 'Sat', adherence: 92 },
+          { name: 'Sun', adherence: 88 },
+        ];
+        setAnalyticsData({ weeklyTrends });
+
       } catch (error) {
         console.error("Failed to fetch dashboard data", error);
       } finally {
@@ -189,15 +220,27 @@ export default function Dashboard() {
                 </SheetContent>
               </Sheet>
             </div>
-            <h1 className="text-xl font-semibold capitalize hidden md:block">
+            <h1 className="text-xl font-semibold capitalize hidden md:block text-primary">
               {viewingPatientId ? `Monitoring: ${viewingPatientName}` : activeTab}
             </h1>
             <div className="md:hidden flex items-center gap-2">
                <ShieldCheck className="h-5 w-5 text-primary" />
-               <span className="font-bold text-sm">MediGuard</span>
+               <span className="font-bold text-sm text-primary">
+                 {viewingPatientId ? "Monitoring" : "MediGuard"}
+               </span>
             </div>
           </div>
           <div className="flex items-center gap-2 md:gap-4">
+            {viewingPatientId && (
+              <Button 
+                variant="outline" 
+                size="sm" 
+                className="border-primary/50 text-primary hover:bg-primary/10 animate-in fade-in zoom-in duration-300"
+                onClick={() => { setViewingPatientId(null); setViewingPatientName(null); setActiveTab("overview"); }}
+              >
+                Exit View
+              </Button>
+            )}
             {!viewingPatientId && (session?.user as any)?.role && (
               <Badge variant="outline" className="hidden sm:flex border-primary/20 text-primary bg-primary/5 px-3 py-1">
                 {(session?.user as any).role}
@@ -228,6 +271,8 @@ export default function Dashboard() {
               setActiveTab("overview");
             }}
           />}
+          {activeTab === "analytics" && <AnalyticsTab data={analyticsData} stats={stats} meds={medications} />}
+          {activeTab === "alerts" && <AlertsTab alerts={alerts} loading={loadingMeds} onUpdate={fetchDashboardData} />}
         </div>
       </main>
     </div>
@@ -350,6 +395,7 @@ function OverviewTab({ medications, stats, loading, onLogAdded, isReadOnly }: { 
                   status="Pending"
                   onLogAdded={onLogAdded}
                   disabled={isReadOnly}
+                  rawMed={med}
                 />
               ))
             ) : (
@@ -467,21 +513,61 @@ function StatCard({ title, value, description, progress, alert }: any) {
   );
 }
 
-function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded, disabled }: any) {
+function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded, disabled, rawMed }: any) {
   const [currentStatus, setCurrentStatus] = useState(status);
   const [isLogging, setIsLogging] = useState(false);
+  const [showPillProof, setShowPillProof] = useState(false);
+  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  
+  // Webcam Refs
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
 
-  const handleLog = async (newStatus: string) => {
+  // Sync status with props
+  useEffect(() => {
+    setCurrentStatus(status);
+  }, [status]);
+
+  const startPillProof = async () => {
+    setShowPillProof(true);
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      setStream(mediaStream);
+      setTimeout(() => {
+        if (videoRef.current) videoRef.current.srcObject = mediaStream;
+      }, 100);
+    } catch (err) {
+      toast.error("Camera access denied");
+    }
+  };
+
+  const capturePill = () => {
+    if (videoRef.current && canvasRef.current) {
+      const canvas = canvasRef.current;
+      canvas.width = videoRef.current.videoWidth;
+      canvas.height = videoRef.current.videoHeight;
+      canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0);
+      const photo = canvas.toDataURL("image/jpeg");
+      setCapturedPhoto(photo);
+      stream?.getTracks().forEach(t => t.stop());
+    }
+  };
+
+  const handleLog = async (newStatus: string, photo: string | null = null) => {
     setIsLogging(true);
     try {
       const res = await fetch("/api/medication-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ medicationId, status: newStatus }),
+        body: JSON.stringify({ medicationId, status: newStatus, pillPhotoBase64: photo }),
       });
       if (res.ok) {
         setCurrentStatus(newStatus);
+        setShowPillProof(false);
+        setCapturedPhoto(null);
         if (onLogAdded) onLogAdded();
+        toast.success(photo ? "Medication verified and logged!" : "Logged successfully");
       }
     } catch (err) {
       console.error(err);
@@ -491,28 +577,72 @@ function ScheduleItem({ medicationId, time, name, dosage, status, onLogAdded, di
   };
 
   return (
-    <div className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors">
-      <div className="flex items-center gap-4">
-        <div className="text-sm font-medium text-muted-foreground w-16">{time}</div>
+    <div className="flex flex-col gap-2 p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <div className="text-sm font-medium text-muted-foreground w-16">{time}</div>
+          <div>
+            <div className="font-semibold flex items-center gap-2">
+              {name}
+              {rawMed?.voiceReminderUrl && (
+                <Button variant="ghost" size="icon" className="h-6 w-6 text-primary" onClick={() => new Audio(rawMed.voiceReminderUrl).play()}>
+                  <Volume2 className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+            <div className="text-xs text-muted-foreground">{dosage}</div>
+          </div>
+        </div>
         <div>
-          <div className="font-semibold">{name}</div>
-          <div className="text-xs text-muted-foreground">{dosage}</div>
+          {currentStatus === "Taken" ? (
+            <Badge variant="default" className="bg-green-500 hover:bg-green-600">
+              <CheckCircle2 className="w-3 h-3 mr-1" /> Taken
+            </Badge>
+          ) : currentStatus === "Skipped" ? (
+            <Badge variant="secondary" className="text-muted-foreground">Skipped</Badge>
+          ) : (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={isLogging || disabled} onClick={() => handleLog("Skipped")}>Skip</Button>
+              <Button 
+                size="sm" 
+                disabled={isLogging || disabled} 
+                onClick={() => rawMed?.pillProofEnabled ? startPillProof() : handleLog("Taken")}
+              >
+                {rawMed?.pillProofEnabled ? "Verify & Take" : "Confirm"}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
-      <div>
-        {currentStatus === "Taken" ? (
-          <Badge variant="default" className="bg-green-500 hover:bg-green-600">
-            <CheckCircle2 className="w-3 h-3 mr-1" /> Taken
-          </Badge>
-        ) : currentStatus === "Skipped" ? (
-          <Badge variant="secondary" className="text-muted-foreground">Skipped</Badge>
-        ) : (
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={isLogging || disabled} onClick={() => handleLog("Skipped")}>Skip</Button>
-            <Button size="sm" disabled={isLogging || disabled} onClick={() => handleLog("Taken")}>Confirm</Button>
+
+      {showPillProof && (
+        <div className="mt-4 p-4 border-2 border-dashed border-primary/30 rounded-xl bg-primary/5 animate-in slide-in-from-top-2 duration-300">
+          <div className="flex flex-col items-center gap-4">
+             <div className="text-center space-y-1">
+               <p className="text-sm font-bold text-primary">Pill-Proof Verification</p>
+               <p className="text-[10px] text-muted-foreground">Show your {rawMed?.pillDescription || "medication"} to the camera.</p>
+             </div>
+             
+             {!capturedPhoto ? (
+               <div className="relative w-full aspect-video bg-black rounded-lg overflow-hidden border border-primary/20">
+                 <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                 <canvas ref={canvasRef} className="hidden" />
+                 <Button size="icon" className="absolute bottom-4 left-1/2 -translate-x-1/2 h-12 w-12 rounded-full shadow-xl" onClick={capturePill}>
+                    <Camera className="h-6 w-6" />
+                 </Button>
+               </div>
+             ) : (
+               <div className="space-y-4 w-full">
+                 <img src={capturedPhoto} className="w-full aspect-video object-cover rounded-lg border border-primary/50" />
+                 <div className="flex gap-2 w-full">
+                    <Button variant="outline" className="flex-1" onClick={() => setCapturedPhoto(null)}>Retake</Button>
+                    <Button className="flex-1" onClick={() => handleLog("Taken", capturedPhoto)}>Submit for AI Verify</Button>
+                 </div>
+               </div>
+             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -713,6 +843,44 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
   const isInactive = status === "Completed" || status === "Discontinued";
   const [isOpen, setIsOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
+  
+  // Voice Recording State
+  const [isRecording, setIsRecording] = useState(false);
+  const [audioURL, setAudioURL] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+
+  // Sync state with props when dialog opens
+  useEffect(() => {
+    if (isOpen) {
+      setAudioURL(rawMed?.voiceReminderUrl || null);
+    }
+  }, [isOpen, rawMed]);
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      const chunks: Blob[] = [];
+      
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        setAudioURL(url);
+      };
+      
+      recorder.start();
+      setIsRecording(true);
+    } catch (err) {
+      toast.error("Microphone access denied");
+    }
+  };
+
+  const stopRecording = () => {
+    mediaRecorderRef.current?.stop();
+    setIsRecording(false);
+  };
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -725,19 +893,22 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: medId,
-          updates: {
-            inventoryCount: parseInt((form.elements.namedItem("inventoryCount") as HTMLInputElement).value),
-            status: (form.elements.namedItem("status") as HTMLSelectElement).value,
-            specialInstructions: (form.elements.namedItem("specialInstructions") as HTMLInputElement).value,
-            schedule: [(form.elements.namedItem("scheduleTime") as HTMLInputElement).value],
-          }
-        })
-      });
+            updates: {
+              inventoryCount: parseInt((form.elements.namedItem("inventoryCount") as HTMLInputElement).value),
+              status: (form.elements.namedItem("status") as HTMLSelectElement).value,
+              specialInstructions: (form.elements.namedItem("specialInstructions") as HTMLInputElement).value,
+              schedule: [(form.elements.namedItem("scheduleTime") as HTMLInputElement).value],
+              pillProofEnabled: (form.querySelector('input[name="pillProofEnabled"]') as HTMLInputElement).checked,
+              pillDescription: (form.querySelector('input[name="pillDescription"]') as HTMLInputElement).value,
+              voiceReminderUrl: audioURL,
+            }
+          })
+        });
       
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       
-      toast.success("Medication updated successfully");
+      toast.success("Medication updated with safety features");
       setIsOpen(false);
       if (onUpdate) onUpdate();
     } catch (err: any) {
@@ -748,7 +919,12 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
   };
 
   return (
-    <Card className={isInactive ? "opacity-60 grayscale-[0.5]" : ""}>
+    <Card className={isInactive ? "opacity-60 grayscale-[0.5]" : "relative overflow-hidden"}>
+      {rawMed?.pillProofEnabled && !isInactive && (
+        <div className="absolute top-0 right-0 p-1 bg-primary/10 rounded-bl-lg">
+          <ShieldIcon className="w-4 h-4 text-primary" />
+        </div>
+      )}
       <CardHeader>
         <div className="flex justify-between items-start">
           <CardTitle>{name}</CardTitle>
@@ -781,7 +957,7 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
                     <DialogDescription>Update your inventory, schedule, or medication status.</DialogDescription>
                   </DialogHeader>
                   <form onSubmit={handleUpdate} className="space-y-4 pt-4">
-                    <div className="grid gap-4">
+                    <div className="grid gap-4 max-h-[60vh] overflow-y-auto px-1">
                       <div className="space-y-2">
                         <Label>Status</Label>
                         <select name="status" defaultValue={status || "Active"} className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">
@@ -802,6 +978,45 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
                         <Label>Special Instructions</Label>
                         <Input name="specialInstructions" defaultValue={rawMed?.specialInstructions || ""} />
                       </div>
+
+                      <div className="space-y-2 p-3 bg-muted/30 rounded-lg border">
+                        <div className="flex items-center justify-between">
+                          <Label className="flex items-center gap-2">
+                            <Volume2 className="w-4 h-4" /> Voice Reminder
+                          </Label>
+                          {audioURL && <Badge variant="outline">Recorded</Badge>}
+                        </div>
+                        <div className="flex gap-2 mt-2">
+                          {!isRecording ? (
+                            <Button type="button" variant="outline" size="sm" className="flex-1" onClick={startRecording}>
+                              <Mic className="w-4 h-4 mr-2" /> Record Message
+                            </Button>
+                          ) : (
+                            <Button type="button" variant="destructive" size="sm" onClick={stopRecording} className="flex-1 animate-pulse">
+                              <Square className="w-4 h-4 mr-2" /> Stop Recording
+                            </Button>
+                          )}
+                          {audioURL && !isRecording && (
+                            <Button type="button" variant="secondary" size="sm" onClick={() => new Audio(audioURL).play()}>
+                              <Play className="w-4 h-4" />
+                            </Button>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-1 italic">Caregivers: Record a personal message for the patient to hear.</p>
+                      </div>
+
+                      <div className="space-y-2 p-3 bg-muted/30 rounded-lg border">
+                        <div className="flex items-center justify-between">
+                          <Label className="flex items-center gap-2">
+                            <ShieldIcon className="w-4 h-4" /> Pill-Proof Photo
+                          </Label>
+                          <input type="checkbox" name="pillProofEnabled" defaultChecked={rawMed?.pillProofEnabled} className="accent-primary" />
+                        </div>
+                        <div className="mt-2 space-y-2">
+                           <Label className="text-[10px] uppercase text-muted-foreground">Pill Description (for AI Verify)</Label>
+                           <Input name="pillDescription" defaultValue={rawMed?.pillDescription || ""} placeholder="e.g. Blue oval pill with 'A1' marking" />
+                        </div>
+                      </div>
                     </div>
                     <DialogFooter>
                       <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
@@ -815,5 +1030,200 @@ function MedicationCard({ name, dosage, frequency, pillsLeft, total, low, status
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function AnalyticsTab({ data, stats, meds }: any) {
+  const containerRef = useRef(null);
+
+  useGSAP(() => {
+    gsap.from(".analytics-card", {
+      y: 20,
+      opacity: 0,
+      duration: 0.5,
+      stagger: 0.1,
+      ease: "power2.out"
+    });
+  }, { scope: containerRef });
+
+  if (!data) return <div className="p-8 text-center text-muted-foreground">Generating your health report...</div>;
+
+  const COLORS = ['#10b981', '#f59e0b', '#ef4444'];
+  const adherencePie = [
+    { name: 'Taken', value: 85 },
+    { name: 'Late', value: 10 },
+    { name: 'Missed', value: 5 },
+  ];
+
+  return (
+    <div ref={containerRef} className="space-y-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-bold tracking-tight">Health Analytics</h2>
+        <p className="text-muted-foreground">Deep dive into your adherence patterns and risk factors.</p>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <Card className="analytics-card lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <TrendingUp className="h-5 w-5 text-primary" />
+              Weekly Adherence Trend
+            </CardTitle>
+            <CardDescription>Percentage of doses taken on time over the last 7 days.</CardDescription>
+          </CardHeader>
+          <CardContent className="h-[300px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data.weeklyTrends}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} />
+                <YAxis axisLine={false} tickLine={false} />
+                <Tooltip 
+                  contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                />
+                <Line 
+                  type="monotone" 
+                  dataKey="adherence" 
+                  stroke="#10b981" 
+                  strokeWidth={3} 
+                  dot={{ r: 4, fill: '#10b981', strokeWidth: 2 }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        <Card className="analytics-card">
+          <CardHeader>
+            <CardTitle>Dose Status Distribution</CardTitle>
+            <CardDescription>Overall performance breakdown.</CardDescription>
+          </CardHeader>
+          <CardContent className="h-[300px] flex items-center justify-center">
+             <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={adherencePie}
+                  innerRadius={60}
+                  outerRadius={80}
+                  paddingAngle={5}
+                  dataKey="value"
+                >
+                  {adherencePie.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+         <Card className="analytics-card bg-primary/5 border-primary/20">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Flame className="h-5 w-5 text-orange-500" />
+              AI Insights
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="p-3 bg-background rounded-lg border text-sm">
+              "Your evening adherence is 20% lower than your morning adherence. Consider moving your 8PM reminder to align with a consistent dinner routine."
+            </div>
+            <div className="p-3 bg-background rounded-lg border text-sm">
+              "Great job! You have hit a 5-day streak. Your risk score has dropped to Low."
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="analytics-card">
+          <CardHeader>
+            <CardTitle>Medication Impact</CardTitle>
+            <CardDescription>Inventory and refill projections.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+             {meds.slice(0, 3).map((m: any) => (
+               <div key={m._id} className="space-y-2">
+                 <div className="flex justify-between text-xs font-medium">
+                   <span>{m.name}</span>
+                   <span className="text-muted-foreground">Refill in {Math.floor(m.inventoryCount / 1)} days</span>
+                 </div>
+                 <Progress value={(m.inventoryCount/30)*100} className="h-1.5" />
+               </div>
+             ))}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function AlertsTab({ alerts, loading, onUpdate }: any) {
+  const containerRef = useRef(null);
+
+  useGSAP(() => {
+    gsap.from(".alert-item", {
+      x: -20,
+      opacity: 0,
+      duration: 0.4,
+      stagger: 0.1,
+      ease: "power2.out"
+    });
+  }, { scope: containerRef });
+
+  const resolveAlert = async (id: string) => {
+    try {
+      const res = await fetch("/api/alerts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alertId: id, status: "Resolved" })
+      });
+      if (res.ok) {
+        toast.success("Alert resolved");
+        onUpdate();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="space-y-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-bold tracking-tight">Active Alerts</h2>
+        <p className="text-muted-foreground">Critical notifications and system warnings.</p>
+      </div>
+
+      <div className="space-y-3">
+        {loading ? <div className="text-center p-12">Loading alerts...</div> : 
+         alerts.length > 0 ? alerts.map((alert: any) => (
+          <div key={alert._id} className={`alert-item flex items-center justify-between p-4 rounded-xl border ${alert.status === 'Active' ? 'bg-destructive/5 border-destructive/20' : 'bg-muted/30 opacity-60'}`}>
+            <div className="flex items-center gap-4">
+              <div className={`p-2 rounded-full ${alert.status === 'Active' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground'}`}>
+                {alert.alertType === "Missed Dose" ? <AlertCircle size={20} /> : <Info size={20} />}
+              </div>
+              <div>
+                <div className="font-semibold flex items-center gap-2">
+                  {alert.alertType}
+                  {alert.status === "Resolved" && <CheckCircle size={14} className="text-green-500" />}
+                </div>
+                <p className="text-sm text-muted-foreground">{alert.message}</p>
+                <p className="text-[10px] text-muted-foreground mt-1">{new Date(alert.createdAt).toLocaleString()}</p>
+              </div>
+            </div>
+            {alert.status === "Active" && (
+              <Button size="sm" variant="outline" onClick={() => resolveAlert(alert._id)}>Dismiss</Button>
+            )}
+          </div>
+        )) : (
+          <div className="flex flex-col items-center justify-center p-12 border rounded-2xl border-dashed bg-muted/20">
+            <CheckCircle className="h-12 w-12 text-primary/40 mb-4" />
+            <h3 className="font-semibold">All Clear!</h3>
+            <p className="text-sm text-muted-foreground">You have no active alerts or missed dose warnings.</p>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

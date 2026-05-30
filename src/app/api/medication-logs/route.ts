@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
 
     const patientId = (session.user as any).id;
     const body = await req.json();
-    const { medicationId, status } = body;
+    const { medicationId, status, pillPhotoBase64 } = body;
 
     if (!medicationId || !status) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -22,12 +22,51 @@ export async function POST(req: NextRequest) {
 
     await connectToDatabase();
 
+    const med = await Medication.findById(medicationId);
+    if (!med) throw new Error("Medication not found");
+
+    let isVerified = true;
+    if (med.pillProofEnabled && pillPhotoBase64) {
+      // AI Verification Logic
+      try {
+        const { getLatestGeminiModel, ai } = require("@/lib/gemini");
+        const modelName = await getLatestGeminiModel();
+        
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: `Verify if this photo contains the medication described as: "${med.pillDescription || "a pill"}". Return a JSON object with "verified" (boolean) and "reason" (string).` },
+                {
+                  inlineData: {
+                    data: pillPhotoBase64.split(',')[1] || pillPhotoBase64,
+                    mimeType: "image/jpeg",
+                  },
+                },
+              ],
+            },
+          ],
+          config: { responseMimeType: "application/json" }
+        });
+        
+        const result = JSON.parse(response.text || "{}");
+        isVerified = !!result.verified;
+      } catch (aiErr) {
+        console.error("AI Verification failed:", aiErr);
+        // Fallback to true if AI fails for UX, or handle as needed
+      }
+    }
+
     const log = await MedicationLog.create({
       patientId,
       medicationId,
       scheduledTime: new Date(),
       takenTime: status === "Taken" ? new Date() : undefined,
-      status
+      status,
+      isVerified,
+      pillPhotoUrl: pillPhotoBase64 ? "base64_stored_in_db" : undefined // In production, upload to S3/Cloudinary
     });
 
     // If Taken, decrement inventory

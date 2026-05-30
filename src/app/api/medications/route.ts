@@ -48,6 +48,9 @@ export async function POST(req: NextRequest) {
           inventoryCount: 30, // Mock initial inventory
           totalPrescribed: 30,
           status: "Active",
+          pillProofEnabled: med.pillProofEnabled,
+          pillDescription: med.pillDescription,
+          voiceReminderUrl: med.voiceReminderUrl,
         });
       })
     );
@@ -122,6 +125,9 @@ export async function PUT(req: NextRequest) {
       endDate: updates.endDate,
       status: updates.status,
       specialInstructions: updates.specialInstructions,
+      pillProofEnabled: updates.pillProofEnabled,
+      pillDescription: updates.pillDescription,
+      voiceReminderUrl: updates.voiceReminderUrl,
     };
 
     // Remove undefined fields

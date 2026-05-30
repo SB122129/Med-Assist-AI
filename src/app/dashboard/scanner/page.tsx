@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Camera, Upload, Pill, ShieldCheck, BrainCircuit, ArrowLeft, Loader2 } from "lucide-react";
@@ -20,18 +20,68 @@ export default function Scanner() {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errors, setErrors] = useState<Record<number, Record<string, boolean>>>({});
+  const [isWebcamOpen, setIsWebcamOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+
+  useEffect(() => {
+    if (isWebcamOpen && stream && videoRef.current) {
+      videoRef.current.srcObject = stream;
+      videoRef.current.play().catch(err => console.error("Video play failed:", err));
+    }
+  }, [isWebcamOpen, stream]);
 
   useGSAP(() => {
     gsap.from(".scanner-header", { y: -20, opacity: 0, duration: 0.5, ease: "power2.out" });
     gsap.from(".scanner-card", { scale: 0.95, opacity: 0, duration: 0.5, delay: 0.2, ease: "power2.out" });
   }, { scope: containerRef });
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const startWebcam = async () => {
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ 
+        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } 
+      });
+      setStream(mediaStream);
+      setIsWebcamOpen(true);
+    } catch (err) {
+      console.error("Error accessing webcam:", err);
+      toast.error("Could not access camera. Please check permissions.");
+    }
+  };
 
+  const stopWebcam = () => {
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      setStream(null);
+    }
+    setIsWebcamOpen(false);
+  };
+
+  const capturePhoto = () => {
+    if (videoRef.current && canvasRef.current) {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(async (blob) => {
+          if (blob) {
+            const file = new File([blob], "captured-medication.jpg", { type: "image/jpeg" });
+            stopWebcam();
+            await processImage(file);
+          }
+        }, "image/jpeg");
+      }
+    }
+  };
+
+  const processImage = async (file: File) => {
     setLoading(true);
     toast.info("Analyzing prescription with Gemini AI...");
     
@@ -53,7 +103,15 @@ export default function Scanner() {
       toast.error(error.message || "Failed to analyze image");
     } finally {
       setLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (cameraInputRef.current) cameraInputRef.current.value = "";
     }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processImage(file);
   };
 
   const handleSaveMedications = async () => {
@@ -136,9 +194,9 @@ export default function Scanner() {
               <div className="flex justify-center mb-4">
                 <BrainCircuit className="h-12 w-12 text-primary" />
               </div>
-              <CardTitle>Scan Prescription</CardTitle>
+              <CardTitle>AI Prescription Scanner</CardTitle>
               <CardDescription>
-                Upload a picture of your pill bottle or prescription label. Our AI will automatically extract the details.
+                Take a clear photo of your medication label or upload an existing image for AI analysis.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -149,22 +207,32 @@ export default function Scanner() {
                 ref={fileInputRef} 
                 onChange={handleFileChange} 
               />
+              <input 
+                type="file" 
+                accept="image/*" 
+                capture="environment" 
+                className="hidden" 
+                ref={cameraInputRef} 
+                onChange={handleFileChange} 
+              />
+              
               <Button 
                 className="h-14 text-lg" 
-                onClick={() => fileInputRef.current?.click()}
+                onClick={startWebcam}
                 disabled={loading}
               >
                 {loading ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Camera className="mr-2 h-5 w-5" />}
                 {loading ? "Analyzing..." : "Take Photo"}
               </Button>
+
               <Button 
-                variant="outline" 
+                variant="outline"
                 className="h-14 text-lg"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={loading}
               >
                 <Upload className="mr-2 h-5 w-5" />
-                Upload Image
+                Upload from Gallery
               </Button>
             </CardContent>
           </Card>
@@ -237,6 +305,42 @@ export default function Scanner() {
           </div>
         )}
       </main>
+
+      {/* Webcam Overlay */}
+      {isWebcamOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/90 flex flex-col items-center justify-center p-4">
+          <div className="relative w-full max-w-2xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-white/10">
+            <video 
+              ref={videoRef} 
+              autoPlay 
+              playsInline 
+              muted
+              className="w-full h-auto bg-black"
+            />
+            <canvas ref={canvasRef} className="hidden" />
+            
+            <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-6 px-4">
+              <Button 
+                variant="outline" 
+                size="lg" 
+                className="rounded-full bg-white/10 border-white/20 text-white hover:bg-white/20 px-8"
+                onClick={stopWebcam}
+              >
+                Cancel
+              </Button>
+              <Button 
+                size="lg" 
+                className="rounded-full h-16 w-16 bg-primary hover:bg-primary/90 p-0 flex items-center justify-center shadow-lg"
+                onClick={capturePhoto}
+              >
+                <Camera className="h-8 w-8" />
+              </Button>
+              <div className="w-24 hidden sm:block" /> {/* Spacer */}
+            </div>
+          </div>
+          <p className="text-white/60 mt-6 text-sm font-medium">Center the prescription label and ensure good lighting.</p>
+        </div>
+      )}
     </div>
   );
 }
